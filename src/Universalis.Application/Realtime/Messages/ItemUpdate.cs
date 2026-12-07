@@ -14,9 +14,9 @@ public class ItemUpdate : SocketMessage
     [BsonElement("lastUploadTime")]
     public long LastUploadTimeUnixMilliseconds { get; init; }
 
-    [BsonElement("listingCount")]
+    [BsonElement("listingsCount")]
     [BsonIgnoreIfNull]
-    public int? ListingCount { get; init; }
+    public int? ListingsCount { get; init; }
 
     [BsonElement("unitsForSale")]
     [BsonIgnoreIfNull]

@@ -95,7 +95,7 @@ public class SocketMessageTests
             ItemId = 5333,
             WorldId = 74,
             LastUploadTimeUnixMilliseconds = 1_700_000_000_000,
-            ListingCount = 2,
+            ListingsCount = 2,
             UnitsForSale = 7,
             MinPrice = 90,
             MinPriceNq = 90,
@@ -112,7 +112,7 @@ public class SocketMessageTests
         Assert.Equal(5333, deserialized["item"].AsInt32);
         Assert.Equal(74, deserialized["world"].AsInt32);
         Assert.Equal(1_700_000_000_000, deserialized["lastUploadTime"].AsInt64);
-        Assert.Equal(2, deserialized["listingCount"].AsInt32);
+        Assert.Equal(2, deserialized["listingsCount"].AsInt32);
         Assert.Equal(7, deserialized["unitsForSale"].AsInt32);
         Assert.Equal(90, deserialized["minPrice"].AsInt32);
         Assert.Equal(90, deserialized["minPriceNQ"].AsInt32);
@@ -131,7 +131,7 @@ public class SocketMessageTests
         var deserialized = BsonSerializer.Deserialize<BsonDocument>(bytes.ToArray());
 
         // Assert
-        foreach (var field in new[] { "listingCount", "unitsForSale", "minPrice", "minPriceNQ", "minPriceHQ", "lastSaleTime" })
+        foreach (var field in new[] { "listingsCount", "unitsForSale", "minPrice", "minPriceNQ", "minPriceHQ", "lastSaleTime" })
         {
             Assert.False(deserialized.Contains(field), field);
         }

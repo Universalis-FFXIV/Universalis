@@ -471,7 +471,7 @@ public class MarketBoardUploadBehaviorTests
         var message = Assert.Single(published);
         Assert.Equal(5333, message.ItemId);
         Assert.Equal(74, message.WorldId);
-        Assert.Equal(3, message.ListingCount);
+        Assert.Equal(3, message.ListingsCount);
         Assert.Equal(8, message.UnitsForSale);
         Assert.Equal(90, message.MinPrice);
         Assert.Equal(90, message.MinPriceNq);
@@ -506,7 +506,7 @@ public class MarketBoardUploadBehaviorTests
     }
 
     [Fact]
-    public async Task Behavior_PublishesZeroListingCount_ForEmptyMarket()
+    public async Task Behavior_PublishesZeroListingsCount_ForEmptyMarket()
     {
         var published = new List<ItemUpdate>();
         var test = TestResources.Create(CapturingPublisher(published).Object);
@@ -521,7 +521,7 @@ public class MarketBoardUploadBehaviorTests
         });
 
         var message = Assert.Single(published);
-        Assert.Equal(0, message.ListingCount);
+        Assert.Equal(0, message.ListingsCount);
         Assert.Equal(0, message.UnitsForSale);
         Assert.Equal(0, message.MinPrice);
         Assert.Equal(0, message.MinPriceNq);
@@ -548,7 +548,7 @@ public class MarketBoardUploadBehaviorTests
         });
 
         var message = Assert.Single(published);
-        Assert.Null(message.ListingCount);
+        Assert.Null(message.ListingsCount);
         Assert.Null(message.MinPrice);
         Assert.Equal(1_700_000_000, message.LastSaleTimeUnixSeconds);
     }

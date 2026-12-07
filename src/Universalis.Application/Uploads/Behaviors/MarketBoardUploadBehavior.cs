@@ -310,7 +310,7 @@ public class MarketBoardUploadBehavior : IUploadBehavior
                     ItemId = itemId,
                     WorldId = worldId,
                     LastUploadTimeUnixMilliseconds = uploadTime,
-                    ListingCount = listings?.Count,
+                    ListingsCount = listings?.Count,
                     UnitsForSale = listings?.Sum(l => l.Quantity),
                     MinPrice = MinPricePerUnit(listings),
                     MinPriceNq = MinPricePerUnit(listings?.Where(l => !l.Hq)),
