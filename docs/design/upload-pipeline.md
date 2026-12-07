@@ -126,6 +126,4 @@ After processing, events are published to the message bus:
 | `ListingsAdd`    | New listings detected      | WebSocket subscribers |
 | `ListingsRemove` | Listings no longer present | WebSocket subscribers |
 | `SalesAdd`       | New sales recorded         | WebSocket subscribers |
-| `ItemUpdate`     | Any change to item data    | WebSocket subscribers |
-
-# 
+| `ItemUpdate`     | Market board data stored   | WebSocket subscribers |

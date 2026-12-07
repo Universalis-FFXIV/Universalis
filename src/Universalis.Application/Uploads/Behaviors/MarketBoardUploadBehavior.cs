@@ -92,9 +92,11 @@ public class MarketBoardUploadBehavior : IUploadBehavior
         var uploadedListingsCount = parameters.Listings?.Count ?? 0;
         var uploadedSalesCount = parameters.Sales?.Count ?? 0;
         var userAgent = NormalizeUserAgent(parameters.UserAgent);
+        var uploadTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await LogUploadEvent("MarketBoardUpload", source, worldId, itemId, uploadedListingsCount, uploadedSalesCount, userAgent);
 
+        long? lastSaleTime = null;
         if (parameters.Sales != null)
         {
             if (parameters.Sales.Any(s =>
@@ -104,10 +106,12 @@ public class MarketBoardUploadBehavior : IUploadBehavior
                 return new BadRequestResult();
             }
 
-            var addedSalesCount = await HandleSales(parameters.Sales, itemId, worldId, parameters.UploaderId, cancellationToken);
+            var (addedSalesCount, newestSaleTime) = await HandleSales(parameters.Sales, itemId, worldId, parameters.UploaderId, cancellationToken);
+            lastSaleTime = newestSaleTime;
             await LogUploadEvent("SalesUploadSuccess", source, worldId, itemId, uploadedListingsCount, addedSalesCount, userAgent);
         }
 
+        List<Listing> storedListings = null;
         if (parameters.Listings != null)
         {
             if (parameters.Listings.Any(IsInvalid))
@@ -123,9 +127,14 @@ public class MarketBoardUploadBehavior : IUploadBehavior
                 return new BadRequestResult();
             }
 
-            var newListingsCount = await HandleListings(parameters.Listings, itemId, worldId, source, parameters.UploaderRetainerId, cancellationToken);
-            await LogUploadEvent("ListingsUploadSuccess", source, worldId, itemId, newListingsCount, uploadedSalesCount, userAgent);
+            storedListings = await HandleListings(parameters.Listings, itemId, worldId, source, uploadTime, parameters.UploaderRetainerId, cancellationToken);
+            await LogUploadEvent("ListingsUploadSuccess", source, worldId, itemId, storedListings.Count, uploadedSalesCount, userAgent);
         }
+
+        // With an uploader retainer, storage also keeps that retainer's earlier listings, which
+        // this upload leaves out, so a listing summary would not match what is stored.
+        var summarizedListings = string.IsNullOrEmpty(parameters.UploaderRetainerId) ? storedListings : null;
+        _ = PublishItemUpdate(itemId, worldId, uploadTime, summarizedListings, lastSaleTime, cancellationToken);
 
         return null;
     }
@@ -162,19 +171,17 @@ public class MarketBoardUploadBehavior : IUploadBehavior
                Util.HasHtmlTags(l.CreatorId);
     }
 
-    private async Task<int> HandleListings(IList<Schema.Listing> uploadedListings, int itemId, int worldId,
-        ApiKey source, string uploaderRetainerId = null, CancellationToken cancellationToken = default)
+    private async Task<List<Listing>> HandleListings(IList<Schema.Listing> uploadedListings, int itemId, int worldId,
+        ApiKey source, long uploadTime, string uploaderRetainerId = null, CancellationToken cancellationToken = default)
     {
         var newListings = CleanUploadedListings(uploadedListings, itemId, worldId, source.Name);
-        var uploadedCount = newListings.Count;
         var uploaded = newListings.ToList();
 
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var document = new CurrentlyShown
         {
             WorldId = worldId,
             ItemId = itemId,
-            LastUploadTimeUnixMilliseconds = now,
+            LastUploadTimeUnixMilliseconds = uploadTime,
             UploadSource = source.Name,
             Listings = newListings,
         };
@@ -186,7 +193,7 @@ public class MarketBoardUploadBehavior : IUploadBehavior
 
         _ = PublishListingsToMessageBus(replacedListings, uploaded, worldId, itemId, cancellationToken);
 
-        return uploadedCount;
+        return uploaded;
     }
 
     private async Task PublishListingsToMessageBus(IList<Listing> replacedListings, IList<Listing> listings,
@@ -246,8 +253,8 @@ public class MarketBoardUploadBehavior : IUploadBehavior
         return x.Materia == null || y.Materia == null || x.Materia.SequenceEqual(y.Materia);
     }
 
-    private async Task<int> HandleSales(IList<Schema.Sale> uploadedSales, int itemId, int worldId, string uploaderId,
-        CancellationToken cancellationToken = default)
+    private async Task<(int Added, long? LastSaleTime)> HandleSales(IList<Schema.Sale> uploadedSales, int itemId,
+        int worldId, string uploaderId, CancellationToken cancellationToken = default)
     {
         var cleanSales = CleanUploadedSales(uploadedSales, worldId, itemId, uploaderId);
 
@@ -284,7 +291,44 @@ public class MarketBoardUploadBehavior : IUploadBehavior
 
         _ = PublishSalesToMessageBus(addedSales, itemId, worldId, cancellationToken);
 
-        return addedSales.Count;
+        // cleanSales is ordered newest first.
+        var lastSaleTime = cleanSales.Count > 0
+            ? new DateTimeOffset(cleanSales[0].SaleTime).ToUnixTimeSeconds()
+            : (long?)null;
+        return (addedSales.Count, lastSaleTime);
+    }
+
+    private async Task PublishItemUpdate(int itemId, int worldId, long uploadTime, IList<Listing> listings,
+        long? lastSaleTime, CancellationToken cancellationToken = default)
+    {
+        if (_bus != null)
+        {
+            try
+            {
+                await _bus.Publish(new ItemUpdate
+                {
+                    ItemId = itemId,
+                    WorldId = worldId,
+                    LastUploadTimeUnixMilliseconds = uploadTime,
+                    ListingsCount = listings?.Count,
+                    UnitsForSale = listings?.Sum(l => l.Quantity),
+                    MinPrice = MinPricePerUnit(listings),
+                    MinPriceNq = MinPricePerUnit(listings?.Where(l => !l.Hq)),
+                    MinPriceHq = MinPricePerUnit(listings?.Where(l => l.Hq)),
+                    LastSaleTimeUnixSeconds = lastSaleTime,
+                }, cancellationToken);
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "Failed to publish ItemUpdate event");
+            }
+        }
+    }
+
+    // Null when no listings were stored; 0 when none match, as on the REST market endpoint.
+    private static int? MinPricePerUnit(IEnumerable<Listing> listings)
+    {
+        return listings == null ? null : listings.Min(l => (int?)l.PricePerUnit) ?? 0;
     }
 
     private async Task PublishSalesToMessageBus(IList<Sale> sales, int itemId, int worldId,
@@ -324,7 +368,7 @@ public class MarketBoardUploadBehavior : IUploadBehavior
                 {
                     using var sha256 = SHA256.Create();
                     var hashString =
-                        $"{l.CreatorId}:{l.CreatorName}:${l.RetainerName}:${l.RetainerId}:${l.SellerId}:${l.LastReviewTimeUnixSeconds}:${l.Quantity}:${l.PricePerUnit}:${string.Join(',', l.Materia)}:${itemId}:${worldId}";
+                        $"{l.CreatorId}:{l.CreatorName}:${l.RetainerName}:${l.RetainerId}:${l.SellerId}:${l.LastReviewTimeUnixSeconds}:${l.Quantity}:${l.PricePerUnit}:${string.Join(',', l.Materia ?? new List<Schema.Materia>())}:${itemId}:${worldId}";
                     listingId = $"dirty:{Util.Hash(sha256, hashString)}";
                 }
 

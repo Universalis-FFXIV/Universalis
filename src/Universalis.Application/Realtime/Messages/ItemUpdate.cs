@@ -11,6 +11,33 @@ public class ItemUpdate : SocketMessage
     [BsonElement("world")]
     public int WorldId { get; init; }
 
+    [BsonElement("lastUploadTime")]
+    public long LastUploadTimeUnixMilliseconds { get; init; }
+
+    [BsonElement("listingsCount")]
+    [BsonIgnoreIfNull]
+    public int? ListingsCount { get; init; }
+
+    [BsonElement("unitsForSale")]
+    [BsonIgnoreIfNull]
+    public int? UnitsForSale { get; init; }
+
+    [BsonElement("minPrice")]
+    [BsonIgnoreIfNull]
+    public int? MinPrice { get; init; }
+
+    [BsonElement("minPriceNQ")]
+    [BsonIgnoreIfNull]
+    public int? MinPriceNq { get; init; }
+
+    [BsonElement("minPriceHQ")]
+    [BsonIgnoreIfNull]
+    public int? MinPriceHq { get; init; }
+
+    [BsonElement("lastSaleTime")]
+    [BsonIgnoreIfNull]
+    public long? LastSaleTimeUnixSeconds { get; init; }
+
     [BsonIgnore]
     private Dictionary<string, string>? _filterValues;
 

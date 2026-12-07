@@ -1,8 +1,12 @@
+using MassTransit;
 using Microsoft.AspNetCore.Mvc;
+using Moq;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Universalis.Application.Realtime;
+using Universalis.Application.Realtime.Messages;
 using System.Linq;
 using Universalis.Application.Tests.Mocks.DbAccess.MarketBoard;
 using Universalis.Application.Tests.Mocks.DbAccess.Uploads;
@@ -32,7 +36,7 @@ public class MarketBoardUploadBehaviorTests
         public IGameDataProvider GameData { get; private init; }
         public IUploadBehavior Behavior { get; private init; }
 
-        public static TestResources Create()
+        public static TestResources Create(IPublishEndpoint bus = null)
         {
             var currentlyShownDb = new MockCurrentlyShownDbAccess();
             var historyDb = new MockHistoryDbAccess();
@@ -40,7 +44,7 @@ public class MarketBoardUploadBehaviorTests
             var gameData = new MockGameDataProvider();
             var uploadLog = new MockUploadLogDbAccess();
             var logger = new LogFixture<MarketBoardUploadBehavior>();
-            var behavior = new MarketBoardUploadBehavior(currentlyShownDb, historyDb, uploadLog, gameData, null, logger);
+            var behavior = new MarketBoardUploadBehavior(currentlyShownDb, historyDb, uploadLog, gameData, bus, logger);
 
             return new TestResources
             {
@@ -393,6 +397,180 @@ public class MarketBoardUploadBehaviorTests
         });
 
         Assert.Single(currentlyShown.Listings);
+    }
+
+    [Fact]
+    public async Task Behavior_StoresListing_WithoutListingIdOrMateria()
+    {
+        var test = TestResources.Create();
+        var source = ApiKey.FromToken("blah", "something", true);
+
+        var upload = new UploadParameters
+        {
+            WorldId = 74,
+            ItemId = 5333,
+            // No listing ID, so the behavior derives one from a hash; no materia array either.
+            Listings = new List<Listing> { new() { PricePerUnit = 100, Quantity = 1, Hq = false } },
+            UploaderId = "5627384655756342554",
+        };
+
+        Assert.True(test.Behavior.ShouldExecute(upload));
+        Assert.Null(await test.Behavior.Execute(source, upload));
+
+        var currentlyShown = await test.CurrentlyShown.Retrieve(new CurrentlyShownQuery
+        {
+            WorldId = upload.WorldId.Value,
+            ItemId = upload.ItemId.Value,
+        });
+
+        Assert.StartsWith("dirty:", Assert.Single(currentlyShown.Listings).ListingId);
+    }
+
+    private static Mock<IPublishEndpoint> CapturingPublisher(List<ItemUpdate> published)
+    {
+        var publisher = new Mock<IPublishEndpoint>();
+        publisher
+            .Setup(endpoint => endpoint.Publish(It.IsAny<ItemUpdate>(), It.IsAny<CancellationToken>()))
+            .Callback<ItemUpdate, CancellationToken>((message, _) => published.Add(message))
+            .Returns(Task.CompletedTask);
+        return publisher;
+    }
+
+    private static Sale MakeSale(long timestampUnixSeconds, int pricePerUnit = 100)
+    {
+        return new Sale { TimestampUnixSeconds = timestampUnixSeconds, PricePerUnit = pricePerUnit, Quantity = 1, Hq = false };
+    }
+
+    [Fact]
+    public async Task Behavior_PublishesItemUpdate_MatchingStoredListings()
+    {
+        var published = new List<ItemUpdate>();
+        var test = TestResources.Create(CapturingPublisher(published).Object);
+        var source = ApiKey.FromToken("blah", "something", true);
+
+        var upload = new UploadParameters
+        {
+            WorldId = 74,
+            ItemId = 5333,
+            UploaderId = "5627384655756342554",
+            Listings = new List<Listing>
+            {
+                MakeListing("l1", "retA", 120, 5),
+                MakeListing("l2", "retA", 90),
+                new() { ListingId = "l3", RetainerId = "retB", PricePerUnit = 150, Quantity = 2, Hq = true },
+                // Neither is stored: a duplicate ID and an empty stack.
+                MakeListing("l2", "retA", 90),
+                MakeListing("l4", "retB", 1, 0),
+            },
+            Sales = new List<Sale> { MakeSale(1_700_000_100), MakeSale(1_700_000_300), MakeSale(1_700_000_200) },
+        };
+
+        Assert.True(test.Behavior.ShouldExecute(upload));
+        Assert.Null(await test.Behavior.Execute(source, upload));
+
+        var message = Assert.Single(published);
+        Assert.Equal(5333, message.ItemId);
+        Assert.Equal(74, message.WorldId);
+        Assert.Equal(3, message.ListingsCount);
+        Assert.Equal(8, message.UnitsForSale);
+        Assert.Equal(90, message.MinPrice);
+        Assert.Equal(90, message.MinPriceNq);
+        Assert.Equal(150, message.MinPriceHq);
+        Assert.Equal(1_700_000_300, message.LastSaleTimeUnixSeconds);
+
+        // The event reports the upload time stored with the listings.
+        var currentlyShown = await test.CurrentlyShown.Retrieve(new CurrentlyShownQuery { WorldId = 74, ItemId = 5333 });
+        Assert.Equal(currentlyShown.LastUploadTimeUnixMilliseconds, message.LastUploadTimeUnixMilliseconds);
+    }
+
+    [Fact]
+    public async Task Behavior_PublishesItemUpdate_ForUnchangedRepeatUpload()
+    {
+        // Listings and sales events only fire when data changes; ItemUpdate fires on every stored upload.
+        var published = new List<ItemUpdate>();
+        var test = TestResources.Create(CapturingPublisher(published).Object);
+        var source = ApiKey.FromToken("blah", "something", true);
+
+        var upload = new UploadParameters
+        {
+            WorldId = 74,
+            ItemId = 5333,
+            UploaderId = "5627384655756342554",
+            Listings = new List<Listing> { MakeListing("l1", "retA", 100) },
+        };
+
+        await test.Behavior.Execute(source, upload);
+        await test.Behavior.Execute(source, upload);
+
+        Assert.Equal(2, published.Count);
+    }
+
+    [Fact]
+    public async Task Behavior_PublishesZeroListingsCount_ForEmptyMarket()
+    {
+        var published = new List<ItemUpdate>();
+        var test = TestResources.Create(CapturingPublisher(published).Object);
+        var source = ApiKey.FromToken("blah", "something", true);
+
+        await test.Behavior.Execute(source, new UploadParameters
+        {
+            WorldId = 74,
+            ItemId = 5333,
+            UploaderId = "5627384655756342554",
+            Listings = new List<Listing>(),
+        });
+
+        var message = Assert.Single(published);
+        Assert.Equal(0, message.ListingsCount);
+        Assert.Equal(0, message.UnitsForSale);
+        Assert.Equal(0, message.MinPrice);
+        Assert.Equal(0, message.MinPriceNq);
+        Assert.Equal(0, message.MinPriceHq);
+        Assert.Null(message.LastSaleTimeUnixSeconds);
+    }
+
+    [Fact]
+    public async Task Behavior_OmitsListingSummary_WithUploaderRetainerId()
+    {
+        // Storage keeps the uploader's earlier listings, which the upload leaves out.
+        var published = new List<ItemUpdate>();
+        var test = TestResources.Create(CapturingPublisher(published).Object);
+        var source = ApiKey.FromToken("blah", "something", true);
+
+        await test.Behavior.Execute(source, new UploadParameters
+        {
+            WorldId = 74,
+            ItemId = 5333,
+            UploaderId = "5627384655756342554",
+            UploaderRetainerId = "retA",
+            Listings = new List<Listing> { MakeListing("l2", "retB", 200) },
+            Sales = new List<Sale> { MakeSale(1_700_000_000) },
+        });
+
+        var message = Assert.Single(published);
+        Assert.Null(message.ListingsCount);
+        Assert.Null(message.MinPrice);
+        Assert.Equal(1_700_000_000, message.LastSaleTimeUnixSeconds);
+    }
+
+    [Fact]
+    public async Task Behavior_DoesNotPublishItemUpdate_WhenUploadIsRejected()
+    {
+        var published = new List<ItemUpdate>();
+        var test = TestResources.Create(CapturingPublisher(published).Object);
+        var source = ApiKey.FromToken("blah", "something", true);
+
+        var result = await test.Behavior.Execute(source, new UploadParameters
+        {
+            WorldId = 74,
+            ItemId = 5333,
+            UploaderId = "5627384655756342554",
+            UploaderRetainerId = "retA",
+            Listings = new List<Listing> { MakeListing("l1", "retA", 100) },
+        });
+
+        Assert.IsType<BadRequestResult>(result);
+        Assert.Empty(published);
     }
 
     [Fact]

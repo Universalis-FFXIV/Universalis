@@ -85,4 +85,55 @@ public class SocketMessageTests
         Assert.Equal("subscribe/error", deserialized["event"].AsString);
         Assert.Equal("test error", deserialized["reason"].AsString);
     }
+
+    [Fact]
+    public void ItemUpdate_SerializesWireFormat()
+    {
+        // Arrange
+        var message = new ItemUpdate
+        {
+            ItemId = 5333,
+            WorldId = 74,
+            LastUploadTimeUnixMilliseconds = 1_700_000_000_000,
+            ListingsCount = 2,
+            UnitsForSale = 7,
+            MinPrice = 90,
+            MinPriceNq = 90,
+            MinPriceHq = 0,
+            LastSaleTimeUnixSeconds = 1_700_000_000,
+        };
+
+        // Act
+        var bytes = message.GetSerializedBytes(Pool);
+        var deserialized = BsonSerializer.Deserialize<BsonDocument>(bytes.ToArray());
+
+        // Assert
+        Assert.Equal("item/update", deserialized["event"].AsString);
+        Assert.Equal(5333, deserialized["item"].AsInt32);
+        Assert.Equal(74, deserialized["world"].AsInt32);
+        Assert.Equal(1_700_000_000_000, deserialized["lastUploadTime"].AsInt64);
+        Assert.Equal(2, deserialized["listingsCount"].AsInt32);
+        Assert.Equal(7, deserialized["unitsForSale"].AsInt32);
+        Assert.Equal(90, deserialized["minPrice"].AsInt32);
+        Assert.Equal(90, deserialized["minPriceNQ"].AsInt32);
+        Assert.Equal(0, deserialized["minPriceHQ"].AsInt32);
+        Assert.Equal(1_700_000_000, deserialized["lastSaleTime"].AsInt64);
+    }
+
+    [Fact]
+    public void ItemUpdate_OmitsSummaryFields_WhenNull()
+    {
+        // Arrange
+        var message = new ItemUpdate { ItemId = 5333, WorldId = 74 };
+
+        // Act
+        var bytes = message.GetSerializedBytes(Pool);
+        var deserialized = BsonSerializer.Deserialize<BsonDocument>(bytes.ToArray());
+
+        // Assert
+        foreach (var field in new[] { "listingsCount", "unitsForSale", "minPrice", "minPriceNQ", "minPriceHQ", "lastSaleTime" })
+        {
+            Assert.False(deserialized.Contains(field), field);
+        }
+    }
 }
