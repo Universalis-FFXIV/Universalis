@@ -136,6 +136,28 @@ public class MarketBoardUploadBehaviorTests
     }
 
     [Fact]
+    public void Behavior_LeavesParametersUnchanged_InShouldExecute()
+    {
+        // Other behaviors read the same parameters, so ShouldExecute must not filter them.
+        var test = TestResources.Create();
+
+        var (listings, sales) = SchemaSeedDataGenerator.GetUploadListingsAndSales(74, 5333);
+        var upload = new UploadParameters
+        {
+            WorldId = 74,
+            ItemId = 5333,
+            UploaderId = "5627384655756342554",
+            Listings = listings,
+            Sales = sales,
+        };
+
+        test.Behavior.ShouldExecute(upload);
+
+        Assert.Same(listings, upload.Listings);
+        Assert.Same(sales, upload.Sales);
+    }
+
+    [Fact]
     public void Behavior_DoesNotRun_WithInvalidStackSizeSales()
     {
         var test = TestResources.Create();
@@ -393,6 +415,33 @@ public class MarketBoardUploadBehaviorTests
         });
 
         Assert.Single(currentlyShown.Listings);
+    }
+
+    [Fact]
+    public async Task Behavior_StoresListing_WithoutListingIdOrMateria()
+    {
+        var test = TestResources.Create();
+        var source = ApiKey.FromToken("blah", "something", true);
+
+        var upload = new UploadParameters
+        {
+            WorldId = 74,
+            ItemId = 5333,
+            // No listing ID, so the behavior derives one from a hash; no materia array either.
+            Listings = new List<Listing> { new() { PricePerUnit = 100, Quantity = 1, Hq = false } },
+            UploaderId = "5627384655756342554",
+        };
+
+        Assert.True(test.Behavior.ShouldExecute(upload));
+        Assert.Null(await test.Behavior.Execute(source, upload));
+
+        var currentlyShown = await test.CurrentlyShown.Retrieve(new CurrentlyShownQuery
+        {
+            WorldId = upload.WorldId.Value,
+            ItemId = upload.ItemId.Value,
+        });
+
+        Assert.StartsWith("dirty:", Assert.Single(currentlyShown.Listings).ListingId);
     }
 
     [Fact]

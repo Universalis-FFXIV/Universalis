@@ -84,6 +84,7 @@ public class WebSocketDevController : ControllerBase
             {
                 ItemId = items[random.Next(0, items.Count - 1)],
                 WorldId = worlds[random.Next(0, worlds.Count - 1)],
+                LastUploadTimeUnixMilliseconds = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
 
             await Task.Delay(TimeSpan.FromSeconds(1) / 70, cancellationToken);

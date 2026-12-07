@@ -138,12 +138,12 @@ Examples:
 
 ## Message Types
 
-| Channel           | Event Type     | Payload                      |
-| ----------------- | -------------- | ---------------------------- |
-| `item/update`     | ItemUpdate     | World, item, listings, sales |
-| `listings/add`    | ListingsAdd    | New listings with details    |
-| `listings/remove` | ListingsRemove | Removed listing IDs          |
-| `sales/add`       | SalesAdd       | New sales with details       |
+| Channel           | Event Type     | Payload                                   |
+| ----------------- | -------------- | ----------------------------------------- |
+| `item/update`     | ItemUpdate     | World, item, upload time, market summary  |
+| `listings/add`    | ListingsAdd    | New listings with details                 |
+| `listings/remove` | ListingsRemove | Removed listing IDs                       |
+| `sales/add`       | SalesAdd       | New sales with details                    |
 
 ## Performance Optimizations
 

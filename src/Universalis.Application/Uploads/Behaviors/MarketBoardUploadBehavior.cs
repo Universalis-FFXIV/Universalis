@@ -56,23 +56,46 @@ public class MarketBoardUploadBehavior : IUploadBehavior
         if (cond)
         {
             var stackSize = _gdp.MarketableItemStackSizes()[parameters.ItemId.Value];
-
-            // Validate entries; .All returns false if the list is empty, so check that first
-            // TODO: Reject uploads with bad data instead of just filtering the bad data out after Dalamud fixes sales
-            if (parameters.Sales?.Count > 0)
-            {
-                cond &= parameters.Sales.All(s => s.Quantity <= stackSize && s.PricePerUnit is <= 999_999_999);
-                parameters.Sales = parameters.Sales.Where(s => s.Quantity is > 0).ToList();
-            }
-
-            if (parameters.Listings?.Count > 0)
-            {
-                cond &= parameters.Listings.All(s => s.Quantity <= stackSize && s.PricePerUnit is <= 999_999_999);
-                parameters.Listings = parameters.Listings.Where(l => l.Quantity is > 0).ToList();
-            }
+            cond &= HasValidQuantitiesAndPrices(parameters, stackSize);
         }
 
         return cond;
+    }
+
+    /// <summary>
+    /// Which parts of the upload this behavior will store, for behaviors that report on it.
+    /// </summary>
+    internal static (bool Sales, bool Listings) WillStore(UploadParameters parameters, int stackSize)
+    {
+        // The checks below throw on null entries, so those uploads are never stored.
+        if (parameters.Sales?.Contains(null) == true || parameters.Listings?.Contains(null) == true
+            || !HasValidQuantitiesAndPrices(parameters, stackSize))
+        {
+            return (false, false);
+        }
+
+        // Execute stores sales before it checks listings, and stops at the first malformed part.
+        var sales = !HasMalformedSales(parameters.Sales?.Where(s => s.Quantity is > 0));
+        var listings = sales && !HasMalformedListings(parameters.Listings?.Where(l => l.Quantity is > 0), parameters.UploaderRetainerId);
+        return (sales, listings);
+    }
+
+    private static bool HasValidQuantitiesAndPrices(UploadParameters parameters, int stackSize)
+    {
+        return (parameters.Sales?.All(s => s.Quantity <= stackSize && s.PricePerUnit is <= 999_999_999) ?? true)
+               && (parameters.Listings?.All(l => l.Quantity <= stackSize && l.PricePerUnit is <= 999_999_999) ?? true);
+    }
+
+    private static bool HasMalformedSales(IEnumerable<Schema.Sale> sales)
+    {
+        return sales != null && sales.Any(s =>
+            Util.HasHtmlTags(s.BuyerName) || Util.HasHtmlTags(s.SellerId) || Util.HasHtmlTags(s.BuyerId));
+    }
+
+    private static bool HasMalformedListings(IEnumerable<Schema.Listing> listings, string uploaderRetainerId)
+    {
+        return listings != null && listings.Any(l =>
+            IsInvalid(l) || (!string.IsNullOrEmpty(uploaderRetainerId) && l.RetainerId == uploaderRetainerId));
     }
 
     public async Task<IActionResult> Execute(ApiKey source, UploadParameters parameters,
@@ -89,41 +112,38 @@ public class MarketBoardUploadBehavior : IUploadBehavior
         activity?.AddTag("worldId", worldId);
         activity?.AddTag("itemId", itemId);
 
-        var uploadedListingsCount = parameters.Listings?.Count ?? 0;
-        var uploadedSalesCount = parameters.Sales?.Count ?? 0;
+        // Filtered here rather than in ShouldExecute, so other behaviors see the upload as sent.
+        // TODO: Reject uploads with bad data instead of just filtering the bad data out after Dalamud fixes sales
+        var sales = parameters.Sales?.Where(s => s.Quantity is > 0).ToList();
+        var listings = parameters.Listings?.Where(l => l.Quantity is > 0).ToList();
+
+        var uploadedListingsCount = listings?.Count ?? 0;
+        var uploadedSalesCount = sales?.Count ?? 0;
         var userAgent = NormalizeUserAgent(parameters.UserAgent);
 
         await LogUploadEvent("MarketBoardUpload", source, worldId, itemId, uploadedListingsCount, uploadedSalesCount, userAgent);
 
-        if (parameters.Sales != null)
+        if (sales != null)
         {
-            if (parameters.Sales.Any(s =>
-                    Util.HasHtmlTags(s.BuyerName) || Util.HasHtmlTags(s.SellerId) || Util.HasHtmlTags(s.BuyerId)))
+            if (HasMalformedSales(sales))
             {
                 await LogUploadEvent("SalesUploadMalformed", source, worldId, itemId, uploadedListingsCount, uploadedSalesCount, userAgent);
                 return new BadRequestResult();
             }
 
-            var addedSalesCount = await HandleSales(parameters.Sales, itemId, worldId, parameters.UploaderId, cancellationToken);
+            var addedSalesCount = await HandleSales(sales, itemId, worldId, parameters.UploaderId, cancellationToken);
             await LogUploadEvent("SalesUploadSuccess", source, worldId, itemId, uploadedListingsCount, addedSalesCount, userAgent);
         }
 
-        if (parameters.Listings != null)
+        if (listings != null)
         {
-            if (parameters.Listings.Any(IsInvalid))
+            if (HasMalformedListings(listings, parameters.UploaderRetainerId))
             {
                 await LogUploadEvent("ListingsUploadMalformed", source, worldId, itemId, uploadedListingsCount, uploadedSalesCount, userAgent);
                 return new BadRequestResult();
             }
 
-            if (!string.IsNullOrEmpty(parameters.UploaderRetainerId) &&
-                parameters.Listings.Any(l => l.RetainerId == parameters.UploaderRetainerId))
-            {
-                await LogUploadEvent("ListingsUploadMalformed", source, worldId, itemId, uploadedListingsCount, uploadedSalesCount, userAgent);
-                return new BadRequestResult();
-            }
-
-            var newListingsCount = await HandleListings(parameters.Listings, itemId, worldId, source, parameters.UploaderRetainerId, cancellationToken);
+            var newListingsCount = await HandleListings(listings, itemId, worldId, source, parameters.UploaderRetainerId, cancellationToken);
             await LogUploadEvent("ListingsUploadSuccess", source, worldId, itemId, newListingsCount, uploadedSalesCount, userAgent);
         }
 
@@ -308,7 +328,7 @@ public class MarketBoardUploadBehavior : IUploadBehavior
         }
     }
 
-    private static List<Listing> CleanUploadedListings(IEnumerable<Schema.Listing> uploadedListings, int itemId,
+    internal static List<Listing> CleanUploadedListings(IEnumerable<Schema.Listing> uploadedListings, int itemId,
         int worldId, string sourceName)
     {
         using var activity = Util.ActivitySource.StartActivity("MarketBoardUploadBehavior.CleanUploadedListings");
@@ -324,7 +344,7 @@ public class MarketBoardUploadBehavior : IUploadBehavior
                 {
                     using var sha256 = SHA256.Create();
                     var hashString =
-                        $"{l.CreatorId}:{l.CreatorName}:${l.RetainerName}:${l.RetainerId}:${l.SellerId}:${l.LastReviewTimeUnixSeconds}:${l.Quantity}:${l.PricePerUnit}:${string.Join(',', l.Materia)}:${itemId}:${worldId}";
+                        $"{l.CreatorId}:{l.CreatorName}:${l.RetainerName}:${l.RetainerId}:${l.SellerId}:${l.LastReviewTimeUnixSeconds}:${l.Quantity}:${l.PricePerUnit}:${string.Join(',', l.Materia ?? new List<Schema.Materia>())}:${itemId}:${worldId}";
                     listingId = $"dirty:{Util.Hash(sha256, hashString)}";
                 }
 
