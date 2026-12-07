@@ -423,7 +423,10 @@ public class MarketBoardUploadBehaviorTests
             ItemId = upload.ItemId.Value,
         });
 
-        Assert.StartsWith("dirty:", Assert.Single(currentlyShown.Listings).ListingId);
+        var stored = Assert.Single(currentlyShown.Listings);
+        Assert.StartsWith("dirty:", stored.ListingId);
+        Assert.Equal("", stored.CreatorName);
+        Assert.Equal("", stored.RetainerName);
     }
 
     private static Mock<IPublishEndpoint> CapturingPublisher(List<ItemUpdate> published)

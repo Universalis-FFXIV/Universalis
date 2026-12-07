@@ -308,11 +308,11 @@ public class ListingStore : IListingStore
             Quantity = reader.GetInt32(7),
             DyeId = reader.GetInt32(8),
             CreatorId = null,
-            CreatorName = reader.GetString(9),
+            CreatorName = reader.IsDBNull(9) ? "" : reader.GetString(9),
             LastReviewTime = reader.GetDateTime(10),
             RetainerId = string.Intern(reader.GetString(11)),
             RetainerName = reader.GetString(12),
-            RetainerCityId = reader.GetInt32(13),
+            RetainerCityId = reader.IsDBNull(13) ? 0 : reader.GetInt32(13),
             SellerId = null,
             UpdatedAt = reader.GetDateTime(14),
             Source = string.Intern(reader.GetString(15)),
@@ -482,27 +482,7 @@ public class ListingStore : IListingStore
             while (await reader.ReadAsync(cancellationToken))
             {
                 activity?.AddEvent(new ActivityEvent("NpgsqlReaderRead"));
-                listings.Add(new Listing
-                {
-                    ListingId = string.Intern(reader.GetString(0)),
-                    ItemId = reader.GetInt32(1),
-                    WorldId = reader.GetInt32(2),
-                    Hq = reader.GetBoolean(3),
-                    OnMannequin = reader.GetBoolean(4),
-                    Materia = ReadMateriaFromReader(reader),
-                    PricePerUnit = reader.GetInt32(6),
-                    Quantity = reader.GetInt32(7),
-                    DyeId = reader.GetInt32(8),
-                    CreatorId = null,
-                    CreatorName = reader.GetString(9),
-                    LastReviewTime = reader.GetDateTime(10),
-                    RetainerId = string.Intern(reader.GetString(11)),
-                    RetainerName = reader.GetString(12),
-                    RetainerCityId = reader.GetInt32(13),
-                    SellerId = null,
-                    UpdatedAt = reader.GetDateTime(14),
-                    Source = string.Intern(reader.GetString(15)),
-                });
+                listings.Add(ReadListing(reader));
             }
 
             // Cache the result temporarily
@@ -615,11 +595,11 @@ public class ListingStore : IListingStore
                         // Large hashed IDs are interned as they will likely be reused when
                         // the same item is requested again
                         CreatorId = null,
-                        CreatorName = reader.GetString(9),
+                        CreatorName = reader.IsDBNull(9) ? "" : reader.GetString(9),
                         LastReviewTime = reader.GetDateTime(10),
                         RetainerId = string.Intern(reader.GetString(11)),
                         RetainerName = reader.GetString(12),
-                        RetainerCityId = reader.GetInt32(13),
+                        RetainerCityId = reader.IsDBNull(13) ? 0 : reader.GetInt32(13),
                         SellerId = null,
                         UpdatedAt = reader.GetDateTime(14),
                         // Small strings, but with only a few possible values

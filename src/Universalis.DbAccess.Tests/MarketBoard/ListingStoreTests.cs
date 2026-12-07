@@ -850,8 +850,45 @@ public class ListingStoreTests
         Assert.Equal(100, cheapMin.World.Nq.UnitPrice);
     }
 
+#if DEBUG
+    [Fact]
+#endif
+    public async Task NullCreatorName_DoesNotThrowOnReadReplaceOrDelete()
+    {
+        await _fixture.ClearCache();
+        var store = _fixture.Services.GetRequiredService<IListingStore>();
+        const int world = 92;
+        const int item = 30106;
+        var query = new ListingQuery { ItemId = item, WorldId = world };
+
+        await store.ReplaceLive(new List<Listing>
+        {
+            MakeListing("null-creator-l1", world, item, 100, creatorName: null),
+        });
+
+        var single = (await store.RetrieveLive(query)).ToList();
+        Assert.Equal("", Assert.Single(single).CreatorName);
+
+        var displaced = await store.ReplaceLive(new List<Listing>
+        {
+            MakeListing("null-creator-l2", world, item, 200, creatorName: null),
+        });
+        Assert.Equal("", Assert.Single(displaced).CreatorName);
+
+        // ReplaceLive evicted the local cache, so RetrieveManyLive reads from Postgres.
+        var many = await store.RetrieveManyLive(new ListingManyQuery
+        {
+            ItemIds = new[] { item },
+            WorldIds = new[] { world },
+        });
+        Assert.Equal("", Assert.Single(many[new WorldItemPair(world, item)]).CreatorName);
+
+        var removed = await store.DeleteLive(query);
+        Assert.Equal("", Assert.Single(removed).CreatorName);
+    }
+
     private static Listing MakeListing(string listingId, int worldId, int itemId, int pricePerUnit,
-        string retainerId = null, bool hq = false, List<Materia> materia = null)
+        string retainerId = null, bool hq = false, List<Materia> materia = null, string creatorName = "")
     {
         var effectiveRetainerId = retainerId ?? $"retainer-{worldId}";
         return new Listing
@@ -864,7 +901,7 @@ public class ListingStoreTests
             Quantity = 1,
             DyeId = 0,
             CreatorId = "",
-            CreatorName = "",
+            CreatorName = creatorName,
             LastReviewTime = DateTime.UtcNow,
             RetainerId = effectiveRetainerId,
             RetainerName = effectiveRetainerId,
