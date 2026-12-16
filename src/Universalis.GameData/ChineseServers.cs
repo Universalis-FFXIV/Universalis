@@ -15,6 +15,8 @@ public static class ChineseServers
         => worldOrDc.ToLowerInvariant() switch
         {
             "luxingniao" => "陆行鸟",
+            // Legacy CN data centers kept for temporary compatibility with 2026-12-01 CN data center merge
+            // (mapped to Hanzi here, then normalized to "陆行鸟" via NormalizeDataCenter)
             "moguli" => "莫古力",
             "maoxiaopang" => "猫小胖",
             "doudouchai" => "豆豆柴",
@@ -58,6 +60,7 @@ public static class ChineseServers
         => worldOrDc switch
         {
             "陆行鸟" => "LuXingNiao",
+            // Legacy CN data centers kept for temporary compatibility with 2026-12-01 CN data center merge
             "莫古力" => "MoGuLi",
             "猫小胖" => "MaoXiaoPang",
             "豆豆柴" => "DouDouChai",
@@ -97,22 +100,38 @@ public static class ChineseServers
         return input.ToLowerInvariant() == "china" ? "中国" : input;
     }
 
+    /// <summary>
+    /// Temporary compatibility helper for the 2026-12-01 Chinese data center merge transition period.
+    /// Maps legacy Chinese data center names ("莫古力", "猫小胖", "豆豆柴") to the unified "陆行鸟" data center.
+    /// To remove this compatibility behavior later, delete this method and its call sites.
+    /// </summary>
+    /// <param name="dcName">The data center name to normalize.</param>
+    /// <returns>"陆行鸟" if <paramref name="dcName"/> is a legacy Chinese data center name; otherwise, <paramref name="dcName"/> unchanged.</returns>
+    public static string NormalizeDataCenter(string dcName)
+        => dcName switch
+        {
+            "莫古力" or "猫小胖" or "豆豆柴" => "陆行鸟",
+            _ => dcName,
+        };
+
     internal static IEnumerable<DataCenter> DataCenters()
         => new[]
         {
             new DataCenter
             {
-                Name = "陆行鸟", Region = "中国", WorldIds = new[] { 1167, 1081, 1042, 1044, 1060, 1173, 1174, 1175 },
-            },
-            new DataCenter
-            {
-                Name = "莫古力", Region = "中国", WorldIds = new[] { 1172, 1076, 1171, 1170, 1113, 1121, 1166, 1176 },
-            },
-            new DataCenter
-                { Name = "猫小胖", Region = "中国", WorldIds = new[] { 1043, 1169, 1106, 1045, 1177, 1178, 1179 } },
-            new DataCenter
-            {
-                Name = "豆豆柴", Region = "中国", WorldIds = new[] { 1192, 1183, 1180, 1186, 1201 },
+                Name = "陆行鸟",
+                Region = "中国",
+                WorldIds = new[]
+                {
+                    // 原陆行鸟
+                    1167, 1081, 1042, 1044, 1060, 1173, 1174, 1175,
+                    // 原莫古力
+                    1172, 1076, 1171, 1170, 1113, 1121, 1166, 1176,
+                    // 原猫小胖
+                    1043, 1169, 1106, 1045, 1177, 1178, 1179,
+                    // 原豆豆柴
+                    1192, 1183, 1180, 1186, 1201,
+                },
             },
         };
 

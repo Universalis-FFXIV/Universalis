@@ -44,15 +44,20 @@ public class Servers
             {
                 result.Add(new World { Id = gameData.AvailableWorldsReversed()[name], Name = name });
             }
-            else if (gameData.DataCenters().Any(dc => dc.Name == name))
-            {
-                var dc = gameData.DataCenters().First(dc => dc.Name == name);
-                result.AddRange(dc.WorldIds.Select(worldId => new World
-                    { Id = worldId, Name = gameData.AvailableWorlds()[worldId] }));
-            }
             else
             {
-                return false;
+                // Temporary compatibility for 2026-12-01 CN data center merge
+                var dcName = ChineseServers.NormalizeDataCenter(name);
+                if (gameData.DataCenters().Any(dc => dc.Name == dcName))
+                {
+                    var dc = gameData.DataCenters().First(dc => dc.Name == dcName);
+                    result.AddRange(dc.WorldIds.Select(worldId => new World
+                        { Id = worldId, Name = gameData.AvailableWorlds()[worldId] }));
+                }
+                else
+                {
+                    return false;
+                }
             }
         }
 
