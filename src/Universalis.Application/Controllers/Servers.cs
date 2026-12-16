@@ -61,7 +61,7 @@ public class Servers
             }
         }
 
-        worlds = result;
+        worlds = result.DistinctBy(world => world.Id).ToList();
         return true;
     }
 

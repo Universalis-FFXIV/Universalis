@@ -247,4 +247,22 @@ public class ChineseServersMergeTests
         Assert.Equal(28, resolved.Select(w => w.Id).Distinct().Count());
         Assert.Equal(expectedIds, resolved.Select(w => w.Id).OrderBy(id => id));
     }
+
+    [Theory]
+    [InlineData("莫古力,猫小胖", 28)]
+    [InlineData("陆行鸟,莫古力,猫小胖,豆豆柴", 28)]
+    [InlineData("1167,莫古力", 28)]
+    [InlineData("红玉海,陆行鸟", 28)]
+    [InlineData("莫古力,Crystal", 30)]
+    public void Servers_TryResolveWorlds_DeduplicatesCombinedAndLegacyCnQueries(string input, int expectedCount)
+    {
+        var gameData = new ChineseMergeTestGameDataProvider();
+
+        Assert.True(Servers.TryParse(input, out var servers));
+        Assert.True(servers.TryResolveWorlds(gameData, out var worlds));
+
+        var resolved = worlds.ToArray();
+        Assert.Equal(expectedCount, resolved.Length);
+        Assert.Equal(expectedCount, resolved.Select(w => w.Id).Distinct().Count());
+    }
 }
