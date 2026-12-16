@@ -47,6 +47,8 @@ public class WorldDcRegion
 
             // Effectively does nothing if the input doesn't refer to a Chinese, Korean, or Traditional Chinese world, DC, or region
             cleanText = ChineseServers.RomanizedToHanzi(cleanText);
+            // Temporary compatibility for 2026-12-01 CN data center merge
+            cleanText = ChineseServers.NormalizeDataCenter(cleanText);
             cleanText = ChineseServers.RegionToHanzi(cleanText);
             cleanText = KoreanServers.RomanizedToHangul(cleanText);
             cleanText = KoreanServers.RegionToHangul(cleanText);
